@@ -192,28 +192,39 @@
 
     async function askGemini(promptText) {
       const apiKey = localStorage.getItem('gemini_api_key');
-      try {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: "Kamu adalah Aikaka, asisten AI yang ramah, cerdas, dan menjawab singkat dalam bahasa Indonesia seperti percakapan lisan alami." }]
-            },
-            contents: [{ parts: [{ text: promptText }] }]
-          })
-        });
+      const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'];
+      let lastError = '';
 
-        const data = await res.json();
-        if (data.error) throw new Error(data.error.message);
+      for (const model of models) {
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: {
+                parts: [{ text: "Kamu adalah Aikaka, asisten AI yang ramah, cerdas, dan menjawab singkat dalam bahasa Indonesia seperti percakapan lisan alami." }]
+              },
+              contents: [{ parts: [{ text: promptText }] }]
+            })
+          });
 
-        const reply = data.candidates[0].content.parts[0].text;
-        appendMessage('Aikaka', reply, 'ai-msg');
-        statusEl.textContent = 'Siap! Tekan mikrofon atau ketik pesan lagi.';
-        speak(reply);
-      } catch (e) {
-        statusEl.textContent = 'Error API: ' + e.message;
+          const data = await res.json();
+          if (data.error) {
+            lastError = data.error.message;
+            continue;
+          }
+
+          const reply = data.candidates[0].content.parts[0].text;
+          appendMessage('Aikaka', reply, 'ai-msg');
+          statusEl.textContent = 'Siap! Tekan mikrofon atau ketik pesan lagi.';
+          speak(reply);
+          return;
+        } catch (e) {
+          lastError = e.message;
+        }
       }
+
+      statusEl.textContent = 'Error API: ' + lastError;
     }
 
     function speak(text) {
