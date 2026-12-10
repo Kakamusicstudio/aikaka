@@ -28,10 +28,10 @@
       box-shadow: 0 10px 25px rgba(0,0,0,0.4);
     }
     h1 { margin-top: 0; font-size: 1.8rem; }
-    .api-box {
+    .row-box {
       display: flex;
       gap: 0.5rem;
-      margin-bottom: 1.5rem;
+      margin-bottom: 1rem;
     }
     input {
       flex: 1;
@@ -52,11 +52,11 @@
     }
     button:hover { background: #2563eb; }
     #micBtn {
-      width: 90px;
-      height: 90px;
+      width: 85px;
+      height: 85px;
       border-radius: 50%;
       font-size: 2rem;
-      margin: 1rem auto;
+      margin: 0.8rem auto;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -67,17 +67,18 @@
       background: #ef4444;
       transform: scale(1.1);
     }
-    #status { color: #94a3b8; font-size: 0.9rem; margin-bottom: 1rem; }
+    #status { color: #94a3b8; font-size: 0.85rem; margin-bottom: 1rem; }
     #chatLog {
       text-align: left;
       background: #0f172a;
       padding: 1rem;
       border-radius: 0.5rem;
-      min-height: 120px;
-      max-height: 250px;
+      min-height: 140px;
+      max-height: 260px;
       overflow-y: auto;
       font-size: 0.95rem;
       line-height: 1.5;
+      margin-bottom: 1rem;
     }
     .user-msg { color: #38bdf8; margin-bottom: 0.5rem; }
     .ai-msg { color: #e2e8f0; margin-bottom: 1rem; }
@@ -86,30 +87,37 @@
 <body>
   <div class="card">
     <h1>Aikaka Live AI</h1>
-    <div class="api-box">
+    <div class="row-box">
       <input type="password" id="apiKeyInput" placeholder="Tempel Gemini API Key di sini...">
       <button onclick="saveKey()">Simpan</button>
     </div>
+
     <button id="micBtn" onclick="toggleMic()">🎙️</button>
-    <div id="status">Masukkan API Key, lalu tekan tombol mikrofon untuk bicara.</div>
+    <div id="status">Klik mikrofon untuk bicara, atau ketik pesan di bawah.</div>
+
     <div id="chatLog"></div>
+
+    <div class="row-box" style="margin-bottom: 0;">
+      <input type="text" id="textInput" placeholder="Ketik pesan ke Aikaka..." onkeydown="if(event.key==='Enter') sendText()">
+      <button onclick="sendText()">Kirim</button>
+    </div>
   </div>
 
   <script>
     const apiKeyInput = document.getElementById('apiKeyInput');
+    const textInput = document.getElementById('textInput');
     const statusEl = document.getElementById('status');
     const chatLog = document.getElementById('chatLog');
     const micBtn = document.getElementById('micBtn');
+    let isListening = false;
 
-    // Muat API Key tersimpan
     apiKeyInput.value = localStorage.getItem('gemini_api_key') || '';
 
     function saveKey() {
       localStorage.setItem('gemini_api_key', apiKeyInput.value.trim());
-      statusEl.textContent = 'API Key tersimpan di browser! Tekan mikrofon untuk mulai.';
+      statusEl.textContent = 'API Key tersimpan! Silakan bicara atau ketik pesan.';
     }
 
-    // Pengenalan Suara Browser (Speech-to-Text)
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const recognition = SpeechRecognition ? new SpeechRecognition() : null;
 
@@ -118,11 +126,13 @@
       recognition.interimResults = false;
 
       recognition.onstart = () => {
+        isListening = true;
         micBtn.classList.add('listening');
         statusEl.textContent = 'Mendengarkan... silakan bicara.';
       };
 
       recognition.onend = () => {
+        isListening = false;
         micBtn.classList.remove('listening');
       };
 
@@ -134,11 +144,12 @@
       };
 
       recognition.onerror = (err) => {
-        statusEl.textContent = 'Gagal menangkap suara: ' + err.error;
+        isListening = false;
         micBtn.classList.remove('listening');
+        statusEl.textContent = err.error === 'aborted'
+          ? 'Mikrofon terhenti (pastikan tidak dipakai tab lain, atau ketik pesan di bawah).'
+          : 'Error mikrofon: ' + err.error;
       };
-    } else {
-      statusEl.textContent = 'Browser ini belum mendukung pengenalan suara. Gunakan Chrome.';
     }
 
     function toggleMic() {
@@ -146,7 +157,29 @@
         statusEl.textContent = 'Harap simpan Gemini API Key terlebih dahulu!';
         return;
       }
-      if (recognition) recognition.start();
+      if (!recognition) {
+        statusEl.textContent = 'Browser tidak mendukung suara. Gunakan kotak ketik di bawah.';
+        return;
+      }
+      if (isListening) {
+        recognition.stop();
+      } else {
+        window.speechSynthesis.cancel();
+        recognition.start();
+      }
+    }
+
+    async function sendText() {
+      const msg = textInput.value.trim();
+      if (!msg) return;
+      if (!localStorage.getItem('gemini_api_key')) {
+        statusEl.textContent = 'Harap simpan Gemini API Key terlebih dahulu!';
+        return;
+      }
+      textInput.value = '';
+      appendMessage('Kamu', msg, 'user-msg');
+      statusEl.textContent = 'Aikaka sedang berpikir...';
+      await askGemini(msg);
     }
 
     function appendMessage(sender, text, className) {
@@ -176,14 +209,13 @@
 
         const reply = data.candidates[0].content.parts[0].text;
         appendMessage('Aikaka', reply, 'ai-msg');
-        statusEl.textContent = 'Tekan mikrofon untuk bicara lagi.';
+        statusEl.textContent = 'Siap! Tekan mikrofon atau ketik pesan lagi.';
         speak(reply);
       } catch (e) {
-        statusEl.textContent = 'Error: ' + e.message;
+        statusEl.textContent = 'Error API: ' + e.message;
       }
     }
 
-    // Suara Balasan Browser (Text-to-Speech)
     function speak(text) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text.replace(/[*#_]/g, ''));
